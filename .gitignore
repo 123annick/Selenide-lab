@@ -1,0 +1,16 @@
+# Build output and reports (generated, never committed)
+target/
+allure-results/
+allure-report/
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Local secrets, if anyone adds them
+.env
