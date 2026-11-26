@@ -1,0 +1,18 @@
+[
+  {
+    "name": "Known defects",
+    "description": "Failures of open defects listed in DEFECTS.md",
+    "matchedStatuses": ["failed"],
+    "messageRegex": ".*KNOWN DEFECT.*"
+  },
+  {
+    "name": "Product defects",
+    "description": "A check failed: the application did not behave as expected",
+    "matchedStatuses": ["failed"]
+  },
+  {
+    "name": "Test or environment errors",
+    "description": "The test could not run properly: timeouts, missing browser, configuration errors",
+    "matchedStatuses": ["broken"]
+  }
+]
