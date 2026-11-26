@@ -1,0 +1,4 @@
+missingField,firstName,lastName,postalCode,expectedError
+first name,"",Tester,00100,Error: First Name is required
+last name,Annick,"",00100,Error: Last Name is required
+postal code,Annick,Tester,"",Error: Postal Code is required
