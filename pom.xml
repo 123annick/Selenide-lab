@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.saucedemo</groupId>
+    <artifactId>selenide-lab</artifactId>
+    <version>1.0.0</version>
+    <name>Selenide lab - UI test automation for Swag Labs</name>
+
+    <properties>
+        <!-- Must match the Java used in CI (setup-java 17) and Docker (eclipse-temurin-17) -->
+        <maven.compiler.release>17</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+        <!-- Pinned versions: a surprise upgrade cannot break a passing suite -->
+        <selenide.version>7.19.3</selenide.version>
+        <junit.version>5.14.4</junit.version>
+        <allure.version>2.35.6</allure.version>
+        <allure.report.version>2.46.2</allure.report.version>
+        <aspectj.version>1.9.27</aspectj.version>
+        <slf4j.version>2.0.20</slf4j.version>
+
+        <!-- Which JUnit tags run. Empty groups = all tags except the excluded ones.
+             Override: mvn test -Psmoke, -Pregression, -Pknown-defects, or -Dgroups=... -->
+        <groups></groups>
+        <excludedGroups>known-defect</excludedGroups>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- BOMs keep every JUnit module and every Allure module on one matching version -->
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>${junit.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>io.qameta.allure</groupId>
+                <artifactId>allure-bom</artifactId>
+                <version>${allure.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <!-- Everything is test scope: this project ships no production code -->
+    <dependencies>
+        <!-- Browser automation: fluent API and automatic waits on top of Selenium WebDriver -->
+        <dependency>
+            <groupId>com.codeborne</groupId>
+            <artifactId>selenide</artifactId>
+            <version>${selenide.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- Test framework: finds and runs tests, lifecycle annotations, assertions, parameterized tests -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Writes JUnit results as Allure result files -->
+        <dependency>
+            <groupId>io.qameta.allure</groupId>
+            <artifactId>allure-junit5</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Turns each Selenide action into an Allure step -->
+        <dependency>
+            <groupId>io.qameta.allure</groupId>
+            <artifactId>allure-selenide</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Not called by our code: loaded as a Java agent (see Surefire argLine) so @Step works -->
+        <dependency>
+            <groupId>org.aspectj</groupId>
+            <artifactId>aspectjweaver</artifactId>
+            <version>${aspectj.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- Logger implementation behind the SLF4J API that Selenide and our classes use -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <version>${slf4j.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.15.0</version>
+                <configuration>
+                    <!-- Keeps parameter names so Allure can show them in @Step titles -->
+                    <parameters>true</parameters>
+                </configuration>
+            </plugin>
+
+            <!-- Copies Allure's failure categories into the results folder before the tests run -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <execution>
+                        <id>copy-allure-categories</id>
+                        <phase>generate-test-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/allure-results</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>src/test/allure</directory>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Runs the tests in "mvn test" and passes settings to them as system properties -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.6</version>
+                <configuration>
+                    <groups>${groups}</groups>
+                    <excludedGroups>${excludedGroups}</excludedGroups>
+                    <!-- Without the AspectJ agent, @Step methods do not appear in the Allure report -->
+                    <argLine>
+                        -javaagent:"${settings.localRepository}/org/aspectj/aspectjweaver/${aspectj.version}/aspectjweaver-${aspectj.version}.jar"
+                    </argLine>
+                    <systemPropertyVariables>
+                        <allure.results.directory>${project.build.directory}/allure-results</allure.results.directory>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+
+            <!-- mvn allure:serve  -> builds the HTML report and opens it
+                 mvn allure:report -> target/site/allure-maven-plugin/index.html -->
+            <plugin>
+                <groupId>io.qameta.allure</groupId>
+                <artifactId>allure-maven</artifactId>
+                <version>2.18.0</version>
+                <configuration>
+                    <reportVersion>${allure.report.version}</reportVersion>
+                    <resultsDirectory>allure-results</resultsDirectory>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <profile>
+            <id>smoke</id>
+            <properties><groups>smoke</groups></properties>
+        </profile>
+        <profile>
+            <id>regression</id>
+            <properties><groups>regression</groups></properties>
+        </profile>
+        <profile>
+            <id>known-defects</id>
+            <properties>
+                <groups>known-defect</groups>
+                <excludedGroups></excludedGroups>
+            </properties>
+        </profile>
+    </profiles>
+</project>
