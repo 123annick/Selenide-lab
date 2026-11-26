@@ -1,0 +1,47 @@
+# All tests on Chrome:   docker compose up --build --abort-on-container-exit --exit-code-from tests
+# Smoke only:            PowerShell: $env:SUITE="smoke"      Bash: SUITE=smoke docker compose up ...
+# On Firefox:            PowerShell: $env:BROWSER="firefox"  Bash: BROWSER=firefox docker compose up ...
+# Reports and screenshots appear in ./target on the host.
+
+services:
+  chrome:
+    # Pinned to the Selenium version that Selenide 7.19.3 uses (4.54.0)
+    image: selenium/standalone-chrome:4.54.0-20261124
+    # Chrome crashes when /dev/shm is too small; Docker's default is 64 MB
+    shm_size: 2gb
+    # No 4444 on the host: the tests reach the grid inside the Compose network (http://chrome:4444)
+    ports:
+      - "7900:7900"   # watch the browser: http://localhost:7900 (password: secret)
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:4444/status | grep -Eq '\"ready\": ?true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  firefox:
+    image: selenium/standalone-firefox:4.54.0-20261124
+    shm_size: 2gb
+    ports:
+      - "7901:7900"   # watch the browser: http://localhost:7901 (password: secret)
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:4444/status | grep -Eq '\"ready\": ?true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  tests:
+    build: .
+    depends_on:
+      chrome:
+        condition: service_healthy
+      firefox:
+        condition: service_healthy
+    environment:
+      # Read by TestConfig: environment variables override config.properties
+      SELENIDE_BROWSER: ${BROWSER:-chrome}
+      # The service name is the host name on the Compose network, so this reaches that container
+      SELENIDE_REMOTE: http://${BROWSER:-chrome}:4444
+    # Replaces the Dockerfile's empty CMD; an empty value runs every group except known-defect
+    command: ["-Dgroups=${SUITE:-}"]
+    volumes:
+      - ./target:/app/target
