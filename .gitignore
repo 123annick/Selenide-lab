@@ -3,6 +3,12 @@ target/
 allure-results/
 allure-report/
 
+# Build output and reports (generated, never committed)
+target/
+allure-results/
+allure-report/
+.allure/
+
 # IDE files
 .idea/
 .vscode/
