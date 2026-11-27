@@ -35,6 +35,14 @@ jobs:
       - name: Run ${{ matrix.suite }} tests on ${{ matrix.browser }}
         run: mvn -B test -P${{ matrix.suite }}
 
+      # Raw results feed the combined report published to GitHub Pages
+      - name: Upload raw Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results-${{ matrix.suite }}-${{ matrix.browser }}
+          path: target/allure-results
+
       # always(): a report is most needed exactly when tests failed
       - name: Build Allure report
         if: always()
@@ -71,6 +79,12 @@ jobs:
           cache: maven
       - name: Run known-defect tests
         run: mvn -B test -Pknown-defects
+      - name: Upload raw Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results-known-defects
+          path: target/allure-results
       - name: Build Allure report
         if: always()
         run: mvn -B allure:report
@@ -99,6 +113,72 @@ jobs:
             target/screenshots
           if-no-files-found: ignore
 
+  publish-report:
+    name: Publish Allure report
+    needs: [test, known-defects]
+    # Publish even when tests fail (that is when the report matters), but only for pushes to main
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Only this job may deploy to GitHub Pages
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      # One report for one CI run: smoke + regression on Chrome, plus the known-defect group
+      - name: Collect Chrome results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: allure-results-*-chrome
+          merge-multiple: true
+          path: target/allure-results
+      - name: Collect known-defect results
+        uses: actions/download-artifact@v4
+        with:
+          name: allure-results-known-defects
+          path: target/allure-results
+
+      # Copy the history of the previous published report, so the Trend panel grows run by run
+      - name: Restore report history
+        run: |
+          mkdir -p target/allure-results/history
+          for f in history.json history-trend.json duration-trend.json categories-trend.json retry-trend.json; do
+            if curl -sf "$SITE/history/$f" -o "/tmp/$f"; then mv "/tmp/$f" target/allure-results/history/; fi
+          done
+
+      # Shows "GitHub Actions" and a link back to this run in the report
+      - name: Add executor details
+        run: |
+          cat > target/allure-results/executor.json <<JSON
+          {"name": "GitHub Actions", "type": "github", "buildName": "UI Tests #${{ github.run_number }}",
+           "buildUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}",
+           "reportUrl": "$SITE/"}
+          JSON
+
+      - name: Build combined report
+        run: mvn -B allure:report
+
+      - name: Upload site for GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: target/site/allure-maven-plugin
+
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
+
   notify:
     name: Notify
     needs: [test, docker]
@@ -119,7 +199,9 @@ jobs:
           fi
 
       - name: Write run summary
-        run: echo "### ${{ steps.result.outputs.text }}" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "### ${{ steps.result.outputs.text }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Allure report: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Send Slack message
         if: env.SLACK_WEBHOOK_URL != ''

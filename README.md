@@ -17,6 +17,7 @@ checkout, on Chrome and Firefox, locally, in Docker and on every commit in GitHu
 | Suites | Smoke (26 runs), Regression (12 runs), Known defect (1 run) | Groups of tests for different purposes |
 | Test plan | [TEST_PLAN.md](TEST_PLAN.md) | Scope, approach, coverage, criteria and risks |
 | Defect log | [DEFECTS.md](DEFECTS.md) | Open defects found by the tests |
+| Live test report | https://123annick.github.io/Selenide-lab/ | Allure report of the latest run on `main`, published by CI |
 
 ## 2. Tech stack
 
@@ -41,7 +42,8 @@ What must be installed before running the tests.
 |---|---|---|
 | Java JDK 17 | `java -version` | Every run |
 | Maven 3.9+ | `mvn -version` | Every run |
-| Google Chrome and Mozilla Firefox | – | Local runs (Selenium Manager downloads the matching driver automatically) |
+| Google Chrome | – | Local runs (Selenium Manager downloads the matching driver automatically) |
+| Mozilla Firefox | – | Only for running Firefox locally; not needed for Docker or CI, which provide their own Firefox |
 | Docker Desktop | `docker --version` | Docker runs only |
 | Git | `git --version` | Cloning the repository |
 
@@ -111,6 +113,7 @@ mvn allure:report    # builds it into target/site/allure-maven-plugin/index.html
 |---|---|---|
 | Raw results | `target/allure-results/` | JSON files written during the run; the report is built from them |
 | HTML report | Opened by `allure:serve`; CI artifact `allure-report-*` | Suites, steps, severity, environment, failure categories |
+| Published report | https://123annick.github.io/Selenide-lab/ | Smoke + regression on Chrome plus the known-defect group from the latest push to `main`, with trend history |
 | Failure screenshot | `target/screenshots/` and attached to the failed test in Allure | Taken by `ScreenshotOnFailureExtension.handleTestExecutionException`, before `@AfterEach` closes the browser |
 | Failure categories | `src/test/allure/categories.json` | *Known defects*, *Product defects*, *Test or environment errors* |
 | Plain results | `target/surefire-reports/*.txt` | One summary per test class |
@@ -150,10 +153,11 @@ In PowerShell, set them first: `$env:SUITE="smoke"`, then run the same command.
 | `test` | Smoke and regression × Chrome and Firefox, headless (4 parallel runs); uploads the Allure report, plus screenshots when something fails | The quality gate |
 | `known-defects` | Runs the known-defect group with `continue-on-error` | Open defects are visible but do not turn the pipeline red |
 | `docker` | Runs the suite through Docker Compose | Proves the container run works on a clean machine |
+| `publish-report` | After each push to `main` (even when tests fail), builds one Allure report from the Chrome jobs and the known-defect job, keeps the history for the Trend panel, and publishes it to GitHub Pages | One link to the latest real results |
 | `notify` | Runs last with `if: always()`; writes PASSED/FAILED in the run summary and posts to Slack if the `SLACK_WEBHOOK_URL` secret exists | Tells the team the result, especially when it failed |
 
-Reports are under **Artifacts** on each run: https://github.com/123annick/Selenide-lab/actions.
-The workflow only has `contents: read` permission, and the Slack webhook is stored as a repository secret,
+The latest report is published at https://123annick.github.io/Selenide-lab/; per-job reports are under **Artifacts** on each run: https://github.com/123annick/Selenide-lab/actions.
+The workflow has `contents: read` permission; only the `publish-report` job may also write to GitHub Pages, and the Slack webhook is stored as a repository secret,
 never in the code.
 
 ## 10. Project structure
