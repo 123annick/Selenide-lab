@@ -1,0 +1,129 @@
+name: UI Tests (Selenide)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: the workflow only needs to read the code
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.suite }} on ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false            # one red combination must not cancel the others
+      matrix:
+        browser: [chrome, firefox]
+        suite: [smoke, regression]
+    env:
+      SELENIDE_BROWSER: ${{ matrix.browser }}
+      SELENIDE_HEADLESS: "true"   # the runner has no screen
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Run ${{ matrix.suite }} tests on ${{ matrix.browser }}
+        run: mvn -B test -P${{ matrix.suite }}
+
+      # always(): a report is most needed exactly when tests failed
+      - name: Build Allure report
+        if: always()
+        run: mvn -B allure:report
+
+      - name: Upload Allure report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report-${{ matrix.suite }}-${{ matrix.browser }}
+          path: target/site/allure-maven-plugin
+
+      - name: Upload failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ matrix.suite }}-${{ matrix.browser }}
+          path: target/screenshots
+          if-no-files-found: ignore
+
+  known-defects:
+    name: Known defects (expected to fail)
+    runs-on: ubuntu-latest
+    # Open defects must not turn the pipeline red; the result is still visible in the report
+    continue-on-error: true
+    env:
+      SELENIDE_HEADLESS: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Run known-defect tests
+        run: mvn -B test -Pknown-defects
+      - name: Build Allure report
+        if: always()
+        run: mvn -B allure:report
+      - name: Upload Allure report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report-known-defects
+          path: target/site/allure-maven-plugin
+
+  docker:
+    name: All tests in Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run tests with Docker Compose
+        run: docker compose up --build --abort-on-container-exit --exit-code-from tests
+      - name: Upload Docker results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-test-results
+          path: |
+            target/allure-results
+            target/surefire-reports
+            target/screenshots
+          if-no-files-found: ignore
+
+  notify:
+    name: Notify
+    needs: [test, docker]
+    # always(): without it, a failed test job would skip the notification exactly when it matters
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}   # stored as a repository secret, never in code
+    steps:
+      - name: Work out the result
+        id: result
+        run: |
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ "${{ needs.test.result }}" = "success" ] && [ "${{ needs.docker.result }}" = "success" ]; then
+            echo "text=UI tests PASSED on ${{ github.repository }} (${{ github.ref_name }}): $RUN_URL" >> "$GITHUB_OUTPUT"
+          else
+            echo "text=UI tests FAILED on ${{ github.repository }} (${{ github.ref_name }}): $RUN_URL" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Write run summary
+        run: echo "### ${{ steps.result.outputs.text }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Send Slack message
+        if: env.SLACK_WEBHOOK_URL != ''
+        run: |
+          curl -sS -X POST -H 'Content-type: application/json' \
+            --data "{\"text\": \"${{ steps.result.outputs.text }}\"}" \
+            "$SLACK_WEBHOOK_URL"
