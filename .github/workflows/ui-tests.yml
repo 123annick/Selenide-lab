@@ -124,6 +124,10 @@ jobs:
       contents: read
       pages: write
       id-token: write
+    # Pages accepts one deployment at a time: later runs wait in line instead of failing
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -155,8 +159,14 @@ jobs:
         run: |
           mkdir -p target/allure-results/history
           for f in history.json history-trend.json duration-trend.json categories-trend.json retry-trend.json; do
-            if curl -sf "$SITE/history/$f" -o "/tmp/$f"; then mv "/tmp/$f" target/allure-results/history/; fi
+            if curl -sfL "$SITE/history/$f" -o "/tmp/$f"; then
+              mv "/tmp/$f" target/allure-results/history/
+              echo "Restored $f"
+            else
+              echo "No previous $f at $SITE/history/ (normal on the first run)"
+            fi
           done
+          ls -la target/allure-results/history
 
       # Shows "GitHub Actions" and a link back to this run in the report
       - name: Add executor details
